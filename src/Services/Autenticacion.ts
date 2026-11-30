@@ -1,69 +1,82 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from './Supabase';
 
-// Cambia esta URL por la dirección de tu API o Backend real
-const API_URL = 'https://api.tu-servidor-stagey.com';
+export const registrarUsuario = async (
+  email: string,
+  password: string,
+  nombre: string,
+  rol: 'user' | 'admin' = 'user'
+) => {
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { nombre, rol },
+    },
+  });
+  if (error) throw error;
+  return data;
+};
+
+export const iniciarSesion = async (email: string, password: string) => {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (error) throw error;
+  return data;
+};
+
+export const obtenerPerfilActual = async () => {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', user.id)
+    .single();
+
+  if (error) throw error;
+  return profile;
+};
+
+export const cerrarSesion = async () => {
+  const { error } = await supabase.auth.signOut();
+  if (error) throw error;
+};
 
 export const authService = {
-  // Iniciar Sesión
-  async login(correo: string, password: string) {
+  login: async (email: string, password: string) => {
     try {
-      const response = await fetch(`${API_URL}/auth/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ correo, password }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Error al iniciar sesión');
-      }
-
-      // Guardar el token de autenticación localmente
-      if (data.token) {
-        await AsyncStorage.setItem('@stagey_auth_token', data.token);
-        await AsyncStorage.setItem('@stagey_user_data', JSON.stringify(data.user));
-      }
-
-      return { success: true, data };
-    } catch (error: any) {
-      return { success: false, message: error.message };
+      const data = await iniciarSesion(email, password);
+      const perfil = await obtenerPerfilActual().catch(() => null);
+      return { success: true, data, perfil };
+    } catch (err: any) {
+      return { success: false, error: err?.message ?? 'Error al iniciar sesión' };
     }
   },
-
-  // Registrar Usuario
-  async registrar(nombre: string, correo: string, password: string) {
+  register: async (
+    email: string,
+    password: string,
+    nombre: string = 'Usuario',
+    rol: 'user' | 'admin' = 'user'
+  ) => {
     try {
-      const response = await fetch(`${API_URL}/auth/register`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ nombre, correo, password }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Error en el registro');
-      }
-
+      const data = await registrarUsuario(email, password, nombre, rol);
       return { success: true, data };
-    } catch (error: any) {
-      return { success: false, message: error.message };
+    } catch (err: any) {
+      return { success: false, error: err?.message ?? 'Error al registrar usuario' };
     }
   },
-
-  // Cerrar Sesión
-  async logout() {
+  logout: async () => {
     try {
-      await AsyncStorage.removeItem('@stagey_auth_token');
-      await AsyncStorage.removeItem('@stagey_user_data');
-      return true;
-    } catch (error) {
-      return false;
+      await cerrarSesion();
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message ?? 'No se pudo cerrar sesión' };
     }
-  }
+  },
+  getCurrentProfile: obtenerPerfilActual,
 };
